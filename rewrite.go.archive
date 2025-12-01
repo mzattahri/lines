@@ -1,0 +1,213 @@
+package lines
+
+import (
+	"errors"
+	"io"
+	"strings"
+)
+
+// Append writes the given lines to w.
+// [Newline] is prepended to each one of them before it's written.
+//
+// It returns the number of bytes written to w, or an error
+// if a problem occurred.
+func Append[T ~string](w io.Writer, lines ...T) (n int, err error) {
+	var nn int
+	for _, line := range lines {
+		nn, err = io.WriteString(w, Newline+string(line))
+		n += nn
+		if err != nil {
+			return
+		}
+	}
+	return
+}
+
+// Join concatenates lines by appending
+// [Newline] between them.
+func Join[T ~string](lines ...T) T {
+	s := make([]string, len(lines))
+	for i, line := range lines {
+		s[i] = string(line)
+	}
+	return T(strings.Join(s, Newline))
+}
+
+// ErrDrop is a special value used to make
+// [Rewrite] and [Transform] drop the current line.
+// It is never returned by any function.
+var ErrDrop = errors.New("drop current line")
+
+// Transform is similar to [Rewrite], but writes the changes
+// to dst instead of modifying src in place.
+//
+// See documentation for [Rewrite] for more details
+// on the behavior of fn.
+func Transform[T ~string](src io.Reader, dst io.Writer, fn func(line T, lineno int) (T, error)) (count int, err error) {
+	var (
+		s        = NewScanner[T](src)
+		lineno   int
+		old, new T
+	)
+	for s.Next() {
+		old, lineno, err = s.Line()
+		if err != nil {
+			return
+		}
+
+		new, err = fn(old, lineno)
+		if err == ErrDrop {
+			count++
+			err = nil
+			continue
+		} else if err != nil {
+			return
+		} else if new != old {
+			count++
+		}
+
+		if lineno > 1 {
+			new = T(Newline) + new
+		}
+		_, err = dst.Write([]byte(new))
+		if err != nil {
+			return
+		}
+	}
+
+	return
+}
+
+// Truncator is an [io.ReadWriteSeeker]
+// that can also be truncated.
+type Truncator interface {
+	io.ReadWriteSeeker
+
+	// Truncate discards all but the n
+	// first bytes.
+	Truncate(n int64) error
+}
+
+// Rewrite reads each line in src, and replaces it with the value
+// returned by fn(line, lineno).
+//
+// fn takes the content of the current line and its 1-based line number.
+// If fn returns the the special value [ErrDrop], the line is deleted.
+// If it otherwise returns any other error, Rewrite stops and
+// returns that error.
+//
+// The returned count is the number of lines which have
+// been dropped or altered relative to src.
+func Rewrite[T ~string](src Truncator, fn func(line T, lineno int) (T, error)) (count int, err error) {
+	var (
+		s              = newScanner[T](src)
+		cur, off, size int64
+	)
+
+	if size, err = src.Seek(0, io.SeekEnd); err != nil {
+		return
+	}
+	if cur, err = src.Seek(0, io.SeekStart); err != nil {
+		return
+	}
+
+	for s.Next() {
+		var (
+			old, new T
+			lineno   int
+			n        int
+			bol      int64
+		)
+
+		old, lineno, err = s.Line()
+		if err != nil {
+			return
+		}
+
+		new, err = fn(old, lineno)
+		if err == ErrDrop {
+			count++
+			off = int64(len(old)) + 2
+			err = nil
+			continue
+		} else if err != nil {
+			return
+		} else if new != old {
+			count++
+		}
+
+		if count == 0 {
+			continue
+		}
+
+		bol = s.offset - off - int64(len(old)) - 2
+		cur, err = src.Seek(bol, io.SeekStart)
+		if err != nil {
+			return
+		}
+
+		if lineno > 1 {
+			new = T(Newline) + new
+		}
+		n, err = src.Write([]byte(new))
+		if err != nil {
+			return
+		}
+		cur += int64(n)
+		s.offset = cur
+	}
+
+	if count > 0 && (cur+1) < size {
+		println(cur, size)
+		err = src.Truncate(cur + 1)
+	}
+
+	return
+}
+
+// ReplaceFunc replaces the first n lines that match fn with new
+// in a file.
+//
+// If n < 0, there's no limit on the number of lines replaced.
+func ReplaceFunc[T ~string](f Truncator, fn func(line T) bool, new T, n int) (count int, err error) {
+	rewriter := func(line T, lineno int) (T, error) {
+		if fn(line) {
+			return new, nil
+		}
+		return line, nil
+	}
+	return Rewrite(f, rewriter)
+}
+
+// Replace replaces the first n lines equal to old with new
+// in a file.
+//
+// If n < 0, there's no limit on the number of lines replaced.
+func Replace[T ~string](f Truncator, old, new T, n int) (count int, err error) {
+	return ReplaceFunc(f, wrapFunc(old, equal[T]), new, n)
+}
+
+// RemoveFunc removes the first n lines that match fn,
+// and returns the total number removed.
+//
+// If n < 0, there's no limit on the number of lines
+// removed.
+func RemoveFunc[T ~string](f Truncator, fn func(line T) bool, n int) (count int, err error) {
+	rewriter := func(line T, lineno int) (T, error) {
+		if fn(line) {
+			return "", ErrDrop
+		}
+		return line, nil
+	}
+
+	return Rewrite(f, rewriter)
+}
+
+// Remove removes the first n lines that equal
+// to str.
+//
+// If n < 0, there's no limit to the number of lines
+// removed.
+func Remove[T ~string](f Truncator, str T, n int) (count int, err error) {
+	return RemoveFunc(f, wrapFunc(str, equal[T]), n)
+}

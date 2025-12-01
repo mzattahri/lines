@@ -1,4 +1,6 @@
 [![GoDoc reference](https://img.shields.io/badge/godoc-reference-blue.svg)](https://pkg.go.dev/mz.attahri.com/code/lines)
+[![Lint](https://github.com/mzattahri/backoff/actions/workflows/lint.yml/badge.svg)](https://github.com/mzattahri/lines/actions/workflows/lint.yml)
+[![Test](https://github.com/mzattahri/backoff/actions/workflows/test.yml/badge.svg)](https://github.com/mzattahri/lines/actions/workflows/test.yml)
 
 # Lines
 

@@ -202,12 +202,13 @@ func (rs *reverseScanner) trimTrailingEOL() {
 		return
 	}
 	// Remove exactly one trailing line ending (LF or CRLF).
-	if rs.buf[n-1] == '\n' {
+	switch rs.buf[n-1] {
+	case '\n':
 		n--
 		if n > 0 && rs.buf[n-1] == '\r' {
 			n--
 		}
-	} else if rs.buf[n-1] == '\r' {
+	case '\r':
 		n--
 	}
 	rs.buf = rs.buf[:n]

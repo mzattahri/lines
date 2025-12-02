@@ -73,12 +73,14 @@ func (lw *lineWriter) Write(p []byte) (n int, err error) {
 // positioning src (e.g., seek to start if needed) before calling.
 func Transform(src io.Reader, dst io.Writer, fn WriterFunc) error {
 	w := &lineWriter{writer: dst}
-	for line, err := range newScanner(src) {
+	for line, err := range All(src) {
 		if err != nil {
 			return err
 		}
 		w.written = 0
-		if err := fn(w, line); err != nil {
+		if err := fn(w, line); err == ErrDrop {
+			continue
+		} else if err != nil {
 			return err
 		}
 		if w.written > 0 {
@@ -108,7 +110,7 @@ func Rewrite(src Truncator, fn WriterFunc) error {
 	var buf bytes.Buffer
 	lw := &lineWriter{writer: &buf}
 
-	for line, err := range newScanner(src) {
+	for line, err := range All(src) {
 		if err != nil {
 			return err
 		}

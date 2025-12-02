@@ -28,6 +28,7 @@ package lines
 import (
 	"bytes"
 	"io"
+	"iter"
 )
 
 // Text is a constraint for types that can represent line content.
@@ -81,9 +82,19 @@ func (l *Line) String() string {
 	return string(l.Content)
 }
 
-// Bytes returns the line content as a byte slice.
+// Bytes returns a copy of the line content as a byte slice.
 func (l *Line) Bytes() []byte {
-	return l.Content
+	return append([]byte(nil), l.Content...)
+}
+
+// Len returns the length of the line content in bytes.
+func (l *Line) Len() int {
+	return len(l.Content)
+}
+
+// Reset resets the read cursor for the [io.Reader] interface.
+func (l *Line) Reset() {
+	l.cur = 0
 }
 
 // toBytes converts a Text value to []byte.
@@ -224,16 +235,8 @@ func Get(s Scanner, n int) (*Line, error) {
 
 // Contains reports whether s contains a line equal to l.
 func Contains[T Text](s Scanner, l T) (bool, error) {
-	lb := toBytes(l)
-	for line, err := range s {
-		if err != nil {
-			return false, err
-		}
-		if bytes.Equal(line.Content, lb) {
-			return true, nil
-		}
-	}
-	return false, nil
+	_, lineno, err := ContainsFunc(s, wrapFunc(l, equal[T]))
+	return lineno > 0, err
 }
 
 // ContainsFunc returns the content and 1-based line number of the first line
@@ -268,4 +271,137 @@ func CountFunc[T Text](s Scanner, fn func(T) bool) (int, error) {
 		}
 	}
 	return count, nil
+}
+
+// Skip returns an iterator that skips the first n lines from s.
+// Returns the original iterator if n <= 0.
+func Skip(s Scanner, n int) Scanner {
+	return func(yield func(*Line, error) bool) {
+		skipped := 0
+		for line, err := range s {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if skipped < n {
+				skipped++
+				continue
+			}
+			if !yield(line, nil) {
+				return
+			}
+		}
+	}
+}
+
+// TakeWhile returns an iterator that yields lines while fn returns true.
+// Iteration stops at the first line for which fn returns false.
+func TakeWhile[T Text](s Scanner, fn func(T) bool) Scanner {
+	return func(yield func(*Line, error) bool) {
+		for line, err := range s {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if !fn(fromBytes[T](line.Content)) {
+				return
+			}
+			if !yield(line, nil) {
+				return
+			}
+		}
+	}
+}
+
+// SkipWhile returns an iterator that skips lines while fn returns true.
+// Once fn returns false, all remaining lines are yielded.
+func SkipWhile[T Text](s Scanner, fn func(T) bool) Scanner {
+	return func(yield func(*Line, error) bool) {
+		skipping := true
+		for line, err := range s {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if skipping && fn(fromBytes[T](line.Content)) {
+				continue
+			}
+			skipping = false
+			if !yield(line, nil) {
+				return
+			}
+		}
+	}
+}
+
+// Map returns an iterator that applies fn to each line.
+func Map[T Text](s Scanner, fn func(*Line) T) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		var zero T
+		for line, err := range s {
+			if err != nil {
+				yield(zero, err)
+				return
+			}
+			if !yield(fn(line), nil) {
+				return
+			}
+		}
+	}
+}
+
+// Collect materializes the iterator into a slice.
+func Collect(s Scanner) ([]*Line, error) {
+	var result []*Line
+	for line, err := range s {
+		if err != nil {
+			return result, err
+		}
+		result = append(result, line)
+	}
+	return result, nil
+}
+
+// Range returns an iterator over lines from start to end (1-based, inclusive).
+// Returns an empty iterator if start > end or start < 1.
+func Range(s Scanner, start, end int) Scanner {
+	if start < 1 || start > end {
+		return func(yield func(*Line, error) bool) {}
+	}
+	return Take(Skip(s, start-1), end-start+1)
+}
+
+// LastIndex returns the 1-based line number of the last line equal to l.
+// Returns 0 if not found.
+func LastIndex[T Text](s Scanner, l T) (int, error) {
+	return LastIndexFunc(s, wrapFunc(l, equal[T]))
+}
+
+// LastIndexFunc returns the 1-based line number of the last line
+// for which fn returns true. Returns 0 if not found.
+func LastIndexFunc[T Text](s Scanner, fn func(T) bool) (int, error) {
+	lastMatch := 0
+	for line, err := range s {
+		if err != nil {
+			return lastMatch, err
+		}
+		if fn(fromBytes[T](line.Content)) {
+			lastMatch = line.Number
+		}
+	}
+	return lastMatch, nil
+}
+
+// FindAll returns the 1-based line numbers of all lines for which fn returns true.
+func FindAll[T Text](s Scanner, fn func(T) bool) ([]int, error) {
+	var matches []int
+	for line, err := range s {
+		if err != nil {
+			return matches, err
+		}
+		if fn(fromBytes[T](line.Content)) {
+			matches = append(matches, line.Number)
+		}
+	}
+	return matches, nil
 }

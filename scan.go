@@ -13,6 +13,8 @@ type Scanner = iter.Seq2[*Line, error]
 // EOL is the line separator used when splitting and joining lines.
 const EOL string = "\n"
 
+var eolBytes = []byte(EOL)
+
 func newScanner(src io.Reader) Scanner {
 	return func(yield func(*Line, error) bool) {
 		s := &scanner{r: src}
@@ -62,7 +64,7 @@ func (s *scanner) next() (l *Line, err error) {
 		return nil, s.err
 	}
 
-	if s.lineno == 0 || !bytes.Contains(s.buf, []byte(EOL)) {
+	if s.lineno == 0 || !bytes.Contains(s.buf, eolBytes) {
 		s.err = s.readBytes()
 		if s.err != nil && s.err != io.EOF {
 			return nil, s.err
@@ -74,7 +76,7 @@ func (s *scanner) next() (l *Line, err error) {
 	}
 
 	var b []byte
-	i := bytes.Index(s.buf, []byte(EOL))
+	i := bytes.Index(s.buf, eolBytes)
 	if i == -1 {
 		b = s.buf
 		s.buf = s.buf[:0]
@@ -95,7 +97,7 @@ func (s *scanner) readBytes() (err error) {
 	if s.tmp == nil {
 		s.tmp = make([]byte, 4096)
 	}
-	for !bytes.Contains(s.buf, []byte(EOL)) {
+	for !bytes.Contains(s.buf, eolBytes) {
 		n, err := s.r.Read(s.tmp)
 		s.buf = append(s.buf, s.tmp[:n]...)
 		if err != nil {
@@ -119,7 +121,7 @@ func (rs *reverseScanner) next() (l *Line, err error) {
 		return nil, rs.err
 	}
 
-	for !bytes.Contains(rs.buf, []byte(EOL)) && rs.err != io.EOF {
+	for !bytes.Contains(rs.buf, eolBytes) && rs.err != io.EOF {
 		rs.err = rs.readBytes()
 		if rs.err != nil && rs.err != io.EOF {
 			return nil, rs.err
@@ -135,7 +137,7 @@ func (rs *reverseScanner) next() (l *Line, err error) {
 	}
 
 	var b []byte
-	i := bytes.LastIndex(rs.buf, []byte(EOL))
+	i := bytes.LastIndex(rs.buf, eolBytes)
 	if i == -1 {
 		b = rs.buf
 		rs.buf = rs.buf[:0]
@@ -162,7 +164,7 @@ func (rs *reverseScanner) readBytes() (err error) {
 	if rs.tmp == nil {
 		rs.tmp = make([]byte, 1024)
 	}
-	for !bytes.Contains(rs.buf, []byte(EOL)) {
+	for !bytes.Contains(rs.buf, eolBytes) {
 		if rs.cur == 0 {
 			// No more data to read; let caller emit what's buffered.
 			return io.EOF
@@ -179,6 +181,7 @@ func (rs *reverseScanner) readBytes() (err error) {
 		}
 
 		n, err := rs.r.Read(rs.tmp[:readSize])
+		// Prepend new data to buffer
 		newBuf := make([]byte, n+len(rs.buf))
 		copy(newBuf, rs.tmp[:n])
 		copy(newBuf[n:], rs.buf)
@@ -194,21 +197,18 @@ func (rs *reverseScanner) readBytes() (err error) {
 }
 
 func (rs *reverseScanner) trimTrailingEOL() {
-	if len(rs.buf) == 0 {
+	n := len(rs.buf)
+	if n == 0 {
 		return
 	}
-	trimmed := bytes.TrimRight(rs.buf, "\r\n")
-	if len(trimmed) == 0 {
-		return
-	}
-
 	// Remove exactly one trailing line ending (LF or CRLF).
-	if rs.buf[len(rs.buf)-1] == '\n' {
-		rs.buf = rs.buf[:len(rs.buf)-1]
-		if len(rs.buf) > 0 && rs.buf[len(rs.buf)-1] == '\r' {
-			rs.buf = rs.buf[:len(rs.buf)-1]
+	if rs.buf[n-1] == '\n' {
+		n--
+		if n > 0 && rs.buf[n-1] == '\r' {
+			n--
 		}
-	} else if rs.buf[len(rs.buf)-1] == '\r' {
-		rs.buf = rs.buf[:len(rs.buf)-1]
+	} else if rs.buf[n-1] == '\r' {
+		n--
 	}
+	rs.buf = rs.buf[:n]
 }

@@ -1,6 +1,12 @@
 // Package lines provides iterator-based tools to read, search, and modify
 // lines in text files and streams.
 //
+// # Generic Text Support
+//
+// Many functions in this package are generic over the [Text] constraint,
+// accepting both string and []byte. This allows working with line content
+// in whichever form is most convenient for your use case.
+//
 // # Line Numbers
 //
 // All line numbers in this package are 1-based to match editor conventions.
@@ -10,7 +16,8 @@
 //
 // The core abstraction is [Scanner], a type alias for iter.Seq2[*Line, error].
 // Create scanners with [All] (forward) or [Backward] (reverse), then compose
-// them with [Filter], [Take], [Head], and [Tail].
+// them with [Filter], [Take], [Skip], and [Range]. Use [Head] and [Tail] for
+// convenient access to the first or last n lines from a reader.
 //
 // # Searching
 //

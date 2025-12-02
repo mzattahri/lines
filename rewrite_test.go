@@ -94,7 +94,9 @@ func ExampleRewrite() {
 	}
 
 	if err := lines.Rewrite(f, fn); err != nil {
-		f.Close() //nolint:errcheck // best effort cleanup before exit
+		if err := f.Close(); err != nil {
+			log.Fatal(err)
+		}
 		log.Fatal(err)
 	}
 	if err := f.Close(); err != nil {

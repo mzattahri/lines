@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.1
+
+- Improved examples and documentation.
+
 ## v0.2.0
 
 ### Added

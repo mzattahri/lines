@@ -12,6 +12,7 @@ import (
 	"mz.attahri.com/code/lines"
 )
 
+// ExampleAll demonstrates iterating over all lines from a reader.
 func ExampleAll() {
 	const txt = "First line\nSecond line\nThird line"
 
@@ -27,6 +28,7 @@ func ExampleAll() {
 	// 3: Third line
 }
 
+// ExampleBackward demonstrates iterating over lines in reverse order.
 func ExampleBackward() {
 	const txt = "First line\nSecond line\nThird line"
 
@@ -86,7 +88,11 @@ func TestBackward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close() //nolint:errcheck // test cleanup
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
 
 	// Collect lines in reverse
 	var reverse []string

@@ -68,6 +68,7 @@ func (lw *lineWriter) Write(p []byte) (n int, err error) {
 }
 
 // Transform applies fn to each line from src and writes results to dst.
+// Return [ErrDrop] from fn to skip a line.
 // Lines are processed in a streaming fashion without buffering the entire
 // file, making it suitable for large files. The caller is responsible for
 // positioning src (e.g., seek to start if needed) before calling.
